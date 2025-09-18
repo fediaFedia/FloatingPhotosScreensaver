@@ -1,22 +1,124 @@
 ﻿<Window x:Class="PhotosScreensaver.Settings"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    Title="Photo ScreenSaver Settings" Height="294" Width="471.127" WindowStartupLocation="CenterScreen" ResizeMode="NoResize" ShowInTaskbar="False" Topmost="True" WindowStyle="ToolWindow">
-    <Grid Margin="0,0,0,12">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="153*"/>
-            <RowDefinition Height="37*"/>
-        </Grid.RowDefinitions>
-        <Button Content="OK" Height="23" HorizontalAlignment="Left" Margin="363,10,0,0" Name="okButton" VerticalAlignment="Top" Width="75" Click="OkButton_Click" Grid.Row="1" />
-        <TextBox Height="23" HorizontalAlignment="Left" Margin="125,25,0,0" Name="delayTextBox" VerticalAlignment="Top" Width="53" />
-        <Label Content="Reload Delay (sec)" Height="28" Margin="13,20,154,0" Name="label1" VerticalAlignment="Top" />
-        <TextBox x:Name="filePathBox" HorizontalAlignment="Center" Height="23" Margin="0,62,0,0" TextWrapping="Wrap" Text="" VerticalAlignment="Top" Width="222"/>
-        <Button x:Name="button" Content="Browse" Height="23" HorizontalAlignment="Left" Margin="363,62,0,0" VerticalAlignment="Top" Width="75" Click="BrowseButton_Click"/>
-        <Label x:Name="label" Content="Photos Path" HorizontalAlignment="Left" Margin="13,58,0,0" VerticalAlignment="Top"/>
-        <Button x:Name="cancelButton" Content="Cancel"  Height="23" HorizontalAlignment="Left" Margin="272,10,0,0" VerticalAlignment="Top" Width="75" Click="CancelButton_Click" RenderTransformOrigin="2.427,-2.214" Grid.Row="1"/>
-        <RadioButton x:Name="DiscoverAllImages" Content="Discover all images" HorizontalAlignment="Left" Margin="125,99,0,0" VerticalAlignment="Top"/>
-        <RadioButton x:Name="ImagesFromRandomDirectory" Content="Show images from single directory" HorizontalAlignment="Left" Margin="125,119,0,0" VerticalAlignment="Top" />
-        <RadioButton x:Name="ThisWeekInHistory" Content="This week in history" HorizontalAlignment="Left" Margin="125,139,0,0" VerticalAlignment="Top" />
-        <RadioButton x:Name="RandomSelection" Content="Random choice of the above" HorizontalAlignment="Left" Margin="125,159,0,0" VerticalAlignment="Top"/>
-    </Grid>
+    Title="Floating Photos ScreenSaver Settings" Height="650" Width="600" WindowStartupLocation="CenterScreen" ResizeMode="NoResize" ShowInTaskbar="False" Topmost="True" WindowStyle="ToolWindow">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <Grid Margin="20">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="50"/>
+            </Grid.RowDefinitions>
+
+            <!-- File Path Section -->
+            <GroupBox Header="Photo Source" Grid.Row="0" Margin="0,0,0,10" Padding="10">
+                <StackPanel>
+                    <Grid Margin="0,5">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="100"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="80"/>
+                        </Grid.ColumnDefinitions>
+                        <Label Content="Photos Path:" Grid.Column="0"/>
+                        <TextBox x:Name="filePathBox" Grid.Column="1" Margin="5,0"/>
+                        <Button x:Name="browseButton" Content="Browse" Grid.Column="2" Margin="5,0,0,0" Click="BrowseButton_Click"/>
+                    </Grid>
+                    <StackPanel Margin="0,10,0,0">
+                        <RadioButton x:Name="DiscoverAllImages" Content="Discover all images" Margin="0,2"/>
+                        <RadioButton x:Name="ImagesFromRandomDirectory" Content="Show images from single directory" Margin="0,2"/>
+                        <RadioButton x:Name="ThisWeekInHistory" Content="This week in history" Margin="0,2"/>
+                        <RadioButton x:Name="RandomSelection" Content="Random choice of the above" Margin="0,2"/>
+                    </StackPanel>
+                </StackPanel>
+            </GroupBox>
+
+            <!-- Animation Settings -->
+            <GroupBox Header="Animation Settings" Grid.Row="1" Margin="0,0,0,10" Padding="10">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                        <Label Content="Image Density (images/sec):"/>
+                        <Slider x:Name="densitySlider" Minimum="0.5" Maximum="10" Value="3" TickPlacement="BottomRight" TickFrequency="0.5" Margin="0,0,0,5"/>
+                        <TextBlock Text="{Binding ElementName=densitySlider, Path=Value, StringFormat=N1}" HorizontalAlignment="Center"/>
+                        
+                        <Label Content="Flow Speed:" Margin="0,15,0,0"/>
+                        <Slider x:Name="flowSpeedSlider" Minimum="10" Maximum="200" Value="50" TickPlacement="BottomRight" TickFrequency="10" Margin="0,0,0,5"/>
+                        <TextBlock Text="{Binding ElementName=flowSpeedSlider, Path=Value, StringFormat=N0}" HorizontalAlignment="Center"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1">
+                        <Label Content="Direction:"/>
+                        <RadioButton x:Name="directionDown" Content="Down ↓" IsChecked="True" Margin="0,2"/>
+                        <RadioButton x:Name="directionUp" Content="Up ↑" Margin="0,2"/>
+                        <RadioButton x:Name="directionLeft" Content="Left ←" Margin="0,2"/>
+                        <RadioButton x:Name="directionRight" Content="Right →" Margin="0,2"/>
+                        
+                        <Label Content="Performance Scale:" Margin="0,15,0,0"/>
+                        <Slider x:Name="performanceScaleSlider" Minimum="0.1" Maximum="2.0" Value="1.0" TickPlacement="BottomRight" TickFrequency="0.1" Margin="0,0,0,5"/>
+                        <TextBlock Text="{Binding ElementName=performanceScaleSlider, Path=Value, StringFormat=N1}" HorizontalAlignment="Center"/>
+                        <TextBlock Text="(Lower = better performance)" FontSize="10" Foreground="Gray" HorizontalAlignment="Center"/>
+                    </StackPanel>
+                </Grid>
+            </GroupBox>
+
+            <!-- Background Colors -->
+            <GroupBox Header="Background Gradient" Grid.Row="2" Margin="0,0,0,10" Padding="10">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                        <Label Content="Top Color:"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="60"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="bgColor1TextBox" Text="#FF1a1a2e" Grid.Column="0" Margin="0,0,5,0"/>
+                            <Rectangle x:Name="bgColor1Preview" Grid.Column="1" Height="20" Fill="#FF1a1a2e" Stroke="Black"/>
+                        </Grid>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1">
+                        <Label Content="Bottom Color:"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="60"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="bgColor2TextBox" Text="#FF16213e" Grid.Column="0" Margin="0,0,5,0"/>
+                            <Rectangle x:Name="bgColor2Preview" Grid.Column="1" Height="20" Fill="#FF16213e" Stroke="Black"/>
+                        </Grid>
+                    </StackPanel>
+                </Grid>
+            </GroupBox>
+
+            <!-- Display Options -->
+            <GroupBox Header="Display Options" Grid.Row="3" Margin="0,0,0,10" Padding="10">
+                <StackPanel>
+                    <CheckBox x:Name="showClockCheckBox" Content="Show digital clock at bottom left" Margin="0,5"/>
+                </StackPanel>
+            </GroupBox>
+
+            <!-- Buttons -->
+            <Grid Grid.Row="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="80"/>
+                    <ColumnDefinition Width="10"/>
+                    <ColumnDefinition Width="80"/>
+                </Grid.ColumnDefinitions>
+                <Button x:Name="okButton" Content="OK" Grid.Column="1" Height="30" Click="OkButton_Click"/>
+                <Button x:Name="cancelButton" Content="Cancel" Grid.Column="3" Height="30" Click="CancelButton_Click"/>
+            </Grid>
+        </Grid>
+    </ScrollViewer>
 </Window>

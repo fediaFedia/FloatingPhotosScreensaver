@@ -6,6 +6,9 @@ using System.Windows.Input;
 using System.Windows.Media.Imaging;
 using System.IO;
 using System.ComponentModel;
+using System.Windows.Threading;
+using System.Linq;
+using System.Windows.Media;
 
 namespace PhotosScreensaver
 {
@@ -15,14 +18,29 @@ namespace PhotosScreensaver
     public partial class PhotoScreensaver : Window, IDisposable, INotifyPropertyChanged
     {
         private List<string> ImageFiles = new List<string>();
+        private List<FallingImage> FallingImages = new List<FallingImage>();
+        private Queue<string> ImageQueue = new Queue<string>();
         private Random RandomGenerator;
         private bool IsMouseActive;
         private Point MousePosition;
         private bool Disposed;
         private string CurrentImageSrc = string.Empty;
+        private string CurrentTime = string.Empty;
 
-        // The Timer must be a private object otherwise it will get garbage collected and stop
-        private Timer UpdateTimer;
+        // Animation and timing
+        private DispatcherTimer AnimationTimer;
+        private Timer ImageSpawnTimer;
+        private DateTime LastFrameTime;
+        
+        // Settings
+        private double ImageDensity = 3.0;
+        private double FlowSpeed = 50.0;
+        private int Direction = 0; // 0 = down, 1 = up, 2 = left, 3 = right
+        private Color BackgroundColor1 = Color.FromRgb(26, 26, 46);
+        private Color BackgroundColor2 = Color.FromRgb(22, 33, 62);
+        private bool ShowClock = false;
+        private double PerformanceScale = 1.0;
+        private int MaxVisibleImages = 20;
 
         public event PropertyChangedEventHandler PropertyChanged;
 
@@ -39,6 +57,19 @@ namespace PhotosScreensaver
             }
         }
 
+        public string CurrentTimeProperty
+        {
+            get 
+            {
+                return this.CurrentTime; 
+            }
+            set
+            {
+                this.CurrentTime = value;
+                OnPropertyChanged("CurrentTime");
+            }
+        }
+
         public PhotoScreensaver(List<string> imageFiles, int windowIndex)
         {
             // This is required to get the binding hooked up to the XAML
@@ -47,26 +78,114 @@ namespace PhotosScreensaver
             InitializeComponent();
 
             ImageFiles = imageFiles;
-
             RandomGenerator = new Random(windowIndex * (DateTime.Now.Hour * 1000000 + DateTime.Now.Minute * 10000 + DateTime.Now.Millisecond));
-          
-            var screenHeight = this.ActualHeight;
-            var screenWidth = this.ActualWidth;
-            this.Height = screenHeight;
-            this.Width = screenWidth;
 
-            // Setup Timer for updating images
-            // Timeperiod needs to be configured by settings
-            TimerCallback callback = ShowNextImage;
+            LoadSettings();
+            SetupImageQueue();
+            InitializeAnimation();
+            UpdateBackgroundGradient();
+            UpdateClockVisibility();
+
+            LastFrameTime = DateTime.Now;
+        }
+
+        private void LoadSettings()
+        {
+            // Load existing settings
             var delay = SettingsUtilities.LoadSetting("delay");
-            var timerPeriod = 5000;
-
-            if (int.TryParse(delay.ToString(), out int settingsPeriod))
+            if (delay != null && double.TryParse(delay.ToString(), out double delayValue))
             {
-                timerPeriod = settingsPeriod * 1000;
+                FlowSpeed = Math.Max(10, delayValue * 10); // Convert delay to speed
             }
 
-            UpdateTimer = new Timer(callback, null, 0, timerPeriod);
+            // Load new settings with defaults
+            var density = SettingsUtilities.LoadSetting("density");
+            if (density != null && double.TryParse(density.ToString(), out double densityValue))
+            {
+                ImageDensity = Math.Max(0.5, Math.Min(10, densityValue));
+            }
+
+            var flowSpeed = SettingsUtilities.LoadSetting("flowspeed");
+            if (flowSpeed != null && double.TryParse(flowSpeed.ToString(), out double speedValue))
+            {
+                FlowSpeed = Math.Max(10, Math.Min(200, speedValue));
+            }
+
+            var direction = SettingsUtilities.LoadSetting("direction");
+            if (direction != null && int.TryParse(direction.ToString(), out int dirValue))
+            {
+                Direction = Math.Max(0, Math.Min(3, dirValue));
+            }
+
+            var bgColor1 = SettingsUtilities.LoadSetting("bgcolor1");
+            if (bgColor1 != null && bgColor1.ToString().StartsWith("#"))
+            {
+                try
+                {
+                    BackgroundColor1 = (Color)ColorConverter.ConvertFromString(bgColor1.ToString());
+                }
+                catch { }
+            }
+
+            var bgColor2 = SettingsUtilities.LoadSetting("bgcolor2");
+            if (bgColor2 != null && bgColor2.ToString().StartsWith("#"))
+            {
+                try
+                {
+                    BackgroundColor2 = (Color)ColorConverter.ConvertFromString(bgColor2.ToString());
+                }
+                catch { }
+            }
+
+            var showClock = SettingsUtilities.LoadSetting("showclock");
+            if (showClock != null && bool.TryParse(showClock.ToString(), out bool clockValue))
+            {
+                ShowClock = clockValue;
+            }
+
+            var perfScale = SettingsUtilities.LoadSetting("performancescale");
+            if (perfScale != null && double.TryParse(perfScale.ToString(), out double scaleValue))
+            {
+                PerformanceScale = Math.Max(0.1, Math.Min(2.0, scaleValue));
+            }
+        }
+
+        private void SetupImageQueue()
+        {
+            // Shuffle images and add to queue
+            var shuffledImages = ImageFiles.OrderBy(x => RandomGenerator.Next()).ToList();
+            foreach (var image in shuffledImages)
+            {
+                ImageQueue.Enqueue(image);
+            }
+        }
+
+        private void InitializeAnimation()
+        {
+            // Animation timer for smooth movement
+            AnimationTimer = new DispatcherTimer();
+            AnimationTimer.Interval = TimeSpan.FromMilliseconds(16); // ~60 FPS
+            AnimationTimer.Tick += AnimationTimer_Tick;
+            AnimationTimer.Start();
+
+            // Timer for spawning new images
+            var spawnInterval = (int)(1000 / ImageDensity); // Images per second
+            ImageSpawnTimer = new Timer(SpawnNewImage, null, 0, spawnInterval);
+        }
+
+        private void UpdateBackgroundGradient()
+        {
+            var brush = new LinearGradientBrush();
+            brush.StartPoint = new Point(0, 0);
+            brush.EndPoint = new Point(0, 1);
+            brush.GradientStops.Add(new GradientStop(BackgroundColor1, 0));
+            brush.GradientStops.Add(new GradientStop(BackgroundColor2, 1));
+            BackgroundGrid.Background = brush;
+        }
+
+        private void UpdateClockVisibility()
+        {
+            DigitalClock.Visibility = ShowClock ? Visibility.Visible : Visibility.Collapsed;
         }
 
         void OnLoaded(object sender, EventArgs e)
@@ -110,136 +229,141 @@ namespace PhotosScreensaver
             }
         }
 
-        void ShowNextImage(Object stateInfo)
+        private void AnimationTimer_Tick(object sender, EventArgs e)
         {
-            // Need InvokeRequired equivalent here...
-            if (this.Dispatcher.Thread != Thread.CurrentThread)
+            var currentTime = DateTime.Now;
+            var deltaTime = (currentTime - LastFrameTime).TotalSeconds;
+            LastFrameTime = currentTime;
+
+            // Update clock if visible
+            if (ShowClock)
             {
-                // Use Action so we don't have to explictly define a delegate
-                this.Dispatcher.Invoke(new Action<Object>(ShowNextImage), [stateInfo]);
+                CurrentTimeProperty = currentTime.ToString("HH:mm:ss");
             }
-            else
+
+            // Update all falling images
+            for (int i = FallingImages.Count - 1; i >= 0; i--)
             {
-                // We need the current screen dimensions
-                // Actual height and width isn't necessarily the same as PrimaryScreenHeight and width
-                // In my case they were both 16 pixels greater. Since the window has been defined as maximised in xaml we can used these
-                // to resize the images
-                // double screenHeight = System.Windows.SystemParameters.PrimaryScreenHeight;
-                // double screenWidth = System.Windows.SystemParameters.PrimaryScreenWidth;
-                var screenHeight = this.ActualHeight;
-                var screenWidth = this.ActualWidth;
-
-                var imageFileCount = ImageFiles.Count;
-                var index = RandomGenerator.NextDouble() * imageFileCount;
-
-                // Open a Uri and decode the image
-                var filename = ImageFiles[(int)index];
-                var fileUri = new Uri(filename, UriKind.RelativeOrAbsolute);
-
-                // TODO Use dependency injection to create ILableDisplay dynamically
-                ILabelDisplay urlToString = new DisplayPathFromYear();
-                ImageSrc = urlToString.ImageSrcFromFileUri(fileUri);  
-                var image = System.Drawing.Image.FromFile(filename);
-   
-                int rotationIndex = GetRotationIndex(image);    
-
-                try
+                var image = FallingImages[i];
+                
+                // Update position based on direction
+                switch (Direction)
                 {
-                    var bitmapImage = ConvertImageToBitmapImage(image, rotationIndex);
+                    case 0: // Down
+                        image.Y += image.Speed * deltaTime;
+                        break;
+                    case 1: // Up
+                        image.Y -= image.Speed * deltaTime;
+                        break;
+                    case 2: // Left
+                        image.X -= image.Speed * deltaTime;
+                        break;
+                    case 3: // Right
+                        image.X += image.Speed * deltaTime;
+                        break;
+                }
 
-                    // Draw the Image
-                    ScreenImage.Source = bitmapImage;
-
-                    // Resize the image
-                    // If the height is the largest dimension, set height to screen height and scale width
-                    // And vice versa
-                    var imgHeight = image.Height;
-                    var imgWidth = image.Width;
-                    if (imgHeight >= imgWidth || rotationIndex > 1)
+                // Check if image should be visible
+                if (image.ShouldBeVisible() && !image.IsVisible)
+                {
+                    image.LoadImage();
+                    if (image.IsLoaded)
                     {
-                        // This is portrait. Recalculate the width of the columns to centralise the image
-                        var stretchRatio = screenHeight / imgHeight;
-                        ScreenImage.Width = imgWidth * stretchRatio;
-                        ScreenImage.Height = screenHeight;
-
-                        Col1.Width = new GridLength((screenWidth - ScreenImage.Width) / 2);
-                        Col2.Width = new GridLength((screenWidth - ScreenImage.Width) / 2);
-                    }
-                    else
-                    {
-                        // This is landscape. Stretch to fill the screen
-                        var stretchRatio = screenWidth / imgWidth;
-                        ScreenImage.Width = screenWidth;
-                        ScreenImage.Height = imgHeight * stretchRatio;
-                        Col1.Width = new GridLength(0);
-                        Col2.Width = new GridLength(0);
+                        FallingImagesCanvas.Children.Add(image.ImageElement);
+                        image.IsVisible = true;
                     }
                 }
-                catch (Exception)
+
+                // Update canvas position if visible
+                if (image.IsVisible)
                 {
-                    // Suppress exceptions unless we want to explicitly debug here
-                    //if (ex.InnerException != null)
-                    //{
-                    //    LogFile.WriteLine("{0} for {1}", ex.InnerException.Message, filename);
-                    //}
-                    //else
-                    //{
-                    //    LogFile.WriteLine("{0} for {1}", ex.Message, filename);
-                    //}
-                    ShowNextImage(stateInfo);
-                    return;
+                    image.SetCanvasPosition();
+                }
+
+                // Remove off-screen images
+                if (IsImageOffScreen(image))
+                {
+                    if (image.IsVisible)
+                    {
+                        FallingImagesCanvas.Children.Remove(image.ImageElement);
+                    }
+                    image.UnloadImage();
+                    FallingImages.RemoveAt(i);
                 }
             }
-        }
 
-        /// <summary>
-        /// Inspect the EXIF metadata for orientation (0x112)
-        /// </summary>
-        /// <param name="image"></param>
-        /// <returns></returns>
-        private int GetRotationIndex(System.Drawing.Image image)
-        {
-            int rotationIndex = 0;
-            try
+            // Limit number of visible images for performance
+            while (FallingImages.Count(i => i.IsVisible) > MaxVisibleImages)
             {
-                var prop = image.GetPropertyItem(0x112);
-
-                int val = BitConverter.ToUInt16(prop.Value, 0);
-                if (val > 0)
+                var oldestVisible = FallingImages.FirstOrDefault(i => i.IsVisible);
+                if (oldestVisible != null)
                 {
-                    rotationIndex = val;
+                    FallingImagesCanvas.Children.Remove(oldestVisible.ImageElement);
+                    oldestVisible.UnloadImage();
+                    FallingImages.Remove(oldestVisible);
                 }
             }
-            catch (ArgumentException) { }
-
-            return rotationIndex;
         }
 
-        private static BitmapImage ConvertImageToBitmapImage(System.Drawing.Image image, int rotationIndex)
+        private void SpawnNewImage(object state)
         {
-            using (var stream = new MemoryStream())
+            this.Dispatcher.Invoke(() =>
             {
-                image.Save(stream, System.Drawing.Imaging.ImageFormat.Jpeg);
-                stream.Position = 0;
-                var bitmapImage = new BitmapImage();
-                bitmapImage.BeginInit();
-                bitmapImage.StreamSource = stream;
-                bitmapImage.CacheOption = BitmapCacheOption.OnLoad;
-
-                if (rotationIndex == 6)
+                if (FallingImages.Count < MaxVisibleImages * 2) // Allow some off-screen images
                 {
-                    bitmapImage.Rotation = Rotation.Rotate90;
-                }
-                if (rotationIndex == 8)
-                {
-                    bitmapImage.Rotation = Rotation.Rotate270;
-                }
+                    if (ImageQueue.Count == 0)
+                    {
+                        // Refill queue for looping
+                        SetupImageQueue();
+                    }
 
-                bitmapImage.EndInit();
+                    if (ImageQueue.Count > 0)
+                    {
+                        var imagePath = ImageQueue.Dequeue();
+                        var newImage = new FallingImage(imagePath, ActualWidth, ActualHeight, RandomGenerator, FlowSpeed, PerformanceScale);
+                        
+                        // Position based on direction
+                        switch (Direction)
+                        {
+                            case 0: // Down - start above screen
+                                newImage.Y = -newImage.Height - RandomGenerator.Next(0, 200);
+                                break;
+                            case 1: // Up - start below screen
+                                newImage.Y = ActualHeight + RandomGenerator.Next(0, 200);
+                                break;
+                            case 2: // Left - start right of screen
+                                newImage.X = ActualWidth + RandomGenerator.Next(0, 200);
+                                newImage.Y = RandomGenerator.NextDouble() * ActualHeight;
+                                break;
+                            case 3: // Right - start left of screen
+                                newImage.X = -newImage.Width - RandomGenerator.Next(0, 200);
+                                newImage.Y = RandomGenerator.NextDouble() * ActualHeight;
+                                break;
+                        }
 
-                return bitmapImage;
+                        FallingImages.Add(newImage);
+                    }
+                }
+            });
+        }
+
+        private bool IsImageOffScreen(FallingImage image)
+        {
+            switch (Direction)
+            {
+                case 0: // Down
+                    return image.Y > ActualHeight + image.Height;
+                case 1: // Up
+                    return image.Y + image.Height < -image.Height;
+                case 2: // Left
+                    return image.X + image.Width < -image.Width;
+                case 3: // Right
+                    return image.X > ActualWidth + image.Width;
+                default:
+                    return false;
             }
         }
+
 
         public void Dispose()
         {
@@ -255,7 +379,19 @@ namespace PhotosScreensaver
 
             if (disposing)
             {
-                UpdateTimer.Dispose();
+                AnimationTimer?.Stop();
+                ImageSpawnTimer?.Dispose();
+                
+                // Clean up all falling images
+                foreach (var image in FallingImages)
+                {
+                    if (image.IsVisible)
+                    {
+                        FallingImagesCanvas.Children.Remove(image.ImageElement);
+                    }
+                    image.UnloadImage();
+                }
+                FallingImages.Clear();
             }
 
             Disposed = true;
